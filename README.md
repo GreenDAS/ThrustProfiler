@@ -11,11 +11,11 @@ save you care about first.
 
 ## Download and install (no building needed)
 
-The ready-to-use plugin is in the [`Download`](Download) folder of this repo.
+You only need the plugin zip below. The source code is separate: get it from the green **Code**
+button if you want it (see [Build it yourself](#build-it-yourself)).
 
-1. On this page, click the green **Code** button, then **Download ZIP**, and unzip it anywhere.
-   (Or open the `Download` folder here and download each file with its download button.)
-2. Open the `Download` folder. Keep `ThrustProfiler.dll` and `0Harmony.dll` together in the same folder;
+1. Download **[ThrustProfiler.zip](https://github.com/GreenDAS/ThrustProfiler/raw/main/Download/ThrustProfiler.zip)**. It holds only the plugin, no source code.
+2. Unzip it anywhere. Keep `ThrustProfiler.dll` and `0Harmony.dll` together in the same folder;
    the plugin needs Harmony next to it.
 3. Double-click `launch.cmd`. It finds Space Engineers 2 through Steam and starts it with the plugin.
    If it can't find Steam, run `.\find-game.ps1 -SteamDir "<folder containing steam.exe>"` once in PowerShell.
@@ -23,7 +23,7 @@ The ready-to-use plugin is in the [`Download`](Download) folder of this repo.
 
 Prefer starting from Steam? In your Steam library, right-click Space Engineers 2, choose
 **Properties**, and in **Launch Options** add the full path to the DLL:
-`-plugins:"C:\full\path\to\Download\ThrustProfiler.dll"`
+`-plugins:"C:\full\path\to\ThrustProfiler.dll"`
 
 To run several plugins at once, list every DLL inside one `-plugins:"..."`, separated by semicolons.
 
@@ -62,7 +62,7 @@ Uses [Harmony](https://github.com/pardeike/Harmony) (`0Harmony.dll`), MIT licenc
 
 ## Build it yourself
 
-You only need this if you want to change the code: the `Download` folder already has a built copy.
+You only need this if you want to change the code: the plugin zip above already has a built copy.
 
 1. Install Space Engineers 2 from Steam. The build uses the game's DLLs from your own install;
    none are included in this repo.
@@ -76,12 +76,12 @@ You only need this if you want to change the code: the `Download` folder already
    ```
 
    The first build finds the game through Steam by itself. `ThrustProfiler.dll` and `0Harmony.dll`
-   appear in `bin\Release\`. Use them like the files in `Download`.
+   appear in `bin\Release\`. Use them like the files in the plugin zip.
 
 Handy scripts in the repo:
 
 - `run-game.ps1` builds, deploys a copy to `bin\Deploy` and launches the game.
-- `update-download.ps1` rebuilds Release and refreshes the `Download` folder.
+- `update-download.ps1` rebuilds Release and refreshes the plugin zip in `Download\`.
 - `package.ps1` makes a shareable zip in `dist\`.
 
 ## Unofficial plugin and credits
