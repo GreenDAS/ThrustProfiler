@@ -4,6 +4,7 @@
 using Keen.Game2.Client.UI.TerminalScreen.ControlPanel;
 using Keen.Game2.Simulation.WorldObjects.Shared;
 using Keen.VRage.DCS.Scenes;
+using GreensUtil;
 using SE2Core;
 
 namespace ThrustProfiler.Game;
@@ -55,7 +56,7 @@ internal static class Hooks
         Panel.Run(() =>
         {
             // No world loaded: forget the selection. Otherwise stop refreshing once the terminal closes.
-            var client = Sessions.Client;
+            var client = Greens.Client;
             if (client == null)
                 GridPanel.Reset();
             else
@@ -64,7 +65,7 @@ internal static class Hooks
         Rename.Run(() =>
         {
             // Start listening for the rename key once a world is loaded.
-            if (Sessions.Client != null)
+            if (Greens.Client != null)
                 Renamer.EnsureSubscribed();
         });
     }

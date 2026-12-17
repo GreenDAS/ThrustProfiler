@@ -7,7 +7,10 @@ using Keen.Game2.Client.UI.TerminalScreen.ControlPanel.Views;
 using Keen.VRage.DCS.Components;
 using Keen.VRage.DCS.Scenes;
 using Keen.VRage.Multiplayer.SecureIds;
+using GreensUtil;
 using SE2Core;
+// greensutil's Grid, named in full: Avalonia.Controls also has a Grid (CS0104 otherwise).
+using GGrid = GreensUtil.Grid;
 
 namespace ThrustProfiler.Game;
 
@@ -32,8 +35,10 @@ internal static class GridPanel
         public required ControlPanelViewModel Vm;   // the Control Panel it was selected in
         public required EntityId GridId;            // the grid's id, as the UI knows it
         public DateTime Created = DateTime.UtcNow;
-        public Entity? Grid;          // server thread only: resolved once
-        public bool Resolved;         // true once we've tried to resolve Grid (found or not)
+        // Server thread only: the id lookup (greensutil's Lookup: up to 5 tries, one a second, every
+        // failure logged) and the grid it found (greensutil's Grid, kept for the whole selection).
+        public Lookup<GGrid>? Finder;
+        public GGrid? Grid;
     }
 
     // Guards _current, _pending and _serverTicks, which both threads use.
@@ -151,11 +156,11 @@ internal static class GridPanel
         InjectIntoExistingScreens();
         // The status box may only be built/attached after this selection change: look again shortly.
         Dispatcher.UIThread.Post(() => Hooks.Panel.Run(InjectIntoExistingScreens), DispatcherPriority.Background);
-        SetText(Sessions.Server != null ? GridText.Waiting : GridText.NeedsSinglePlayer);
+        SetText(Greens.Server != null ? GridText.Waiting : GridText.NeedsSinglePlayer);
         // Without an in-process server (multiplayer guest) there's nothing to read.
         lock (Gate)
         {
-            _current = Sessions.Server != null ? req : null;
+            _current = Greens.Server != null ? req : null;
             _pending = true;
         }
         if (!_loggedUi)
@@ -181,7 +186,7 @@ internal static class GridPanel
     /// reads the selected grid when it's new, then about once a second.</summary>
     public static void OnSceneTick(Scene scene)
     {
-        var server = Sessions.Server;
+        var server = Greens.Server;
         if (server == null || !ReferenceEquals(scene, server.Scene))
             return;
 
@@ -204,21 +209,24 @@ internal static class GridPanel
             return;
         }
 
-        // First read of this selection: turn the UI's grid id into the server's grid entity.
-        if (!req.Resolved)
-        {
-            req.Resolved = true;
-            ISecureEntityIds? secure = null;
-            foreach (var c in server.SessionComponents.Components)
-                if (c is ISecureEntityIds s) { secure = s; break; }
-            req.Grid = secure?.TryGetEntity(req.GridId, null);
-            if (req.Grid == null)
-                Log.Write($"Grid {req.GridId} not found on the server.");
-        }
+        // Turn the UI's grid id into the server's grid (greensutil's Grid.FromTerminalId). One try per
+        // read (about once a second); the Lookup logs every failed try and gives up after 5.
         if (req.Grid == null)
         {
-            Clear(req.Vm);
-            return;
+            req.Finder ??= new Lookup<GGrid>($"grid {req.GridId}", PluginLog.For("ThrustProfiler"));
+            var finder = req.Finder;
+            req.Grid = finder.Try(() => (GGrid.FromTerminalId(server, req.GridId.EntityGuid, out var why), why));
+            if (req.Grid == null)
+            {
+                if (finder.GaveUp)
+                {
+                    // Out of tries: say so in the panel and stop reading this selection.
+                    Clear(req.Vm);
+                    var msg = finder.StatusMessage;
+                    Dispatcher.UIThread.Post(() => Hooks.Panel.Run(() => { if (StillShowing(req)) SetText(msg); }));
+                }
+                return;
+            }
         }
 
         string text;

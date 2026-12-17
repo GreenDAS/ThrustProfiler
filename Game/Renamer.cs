@@ -5,6 +5,7 @@ using Keen.VRage.DCS.Scenes;
 using Keen.VRage.Input;
 using Keen.VRage.Library.Utils;
 using Keen.VRage.Core;
+using GreensUtil;
 using SE2Core;
 
 namespace ThrustProfiler.Game;
@@ -109,7 +110,7 @@ internal static class Renamer
     {
         if (!_requested)
             return;   // the usual case: nothing to do
-        var server = Sessions.Server;
+        var server = Greens.Server;
         if (server == null)
         {
             _requested = false;

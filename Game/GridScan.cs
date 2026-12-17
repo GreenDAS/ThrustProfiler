@@ -3,9 +3,7 @@ using Keen.Game2.Simulation.GameSystems.RangedAffectGenerators.Atmosphere;
 using Keen.Game2.Simulation.WorldObjects.CubeBlocks;
 using Keen.Game2.Simulation.WorldObjects.CubeBlocks.Movement;
 using Keen.Game2.Simulation.WorldObjects.CubeBlocks.Pilotable;
-using Keen.Game2.Simulation.WorldObjects.CubeGrids.BlockOctrees;
 using Keen.Game2.Simulation.WorldObjects.CubeGrids.Movement;
-using Keen.Game2.Simulation.WorldObjects.CubeGrids.Physicss;
 using Keen.Game2.Simulation.WorldObjects.Movement;
 using Keen.VRage.DCS.Components;
 using Keen.VRage.Library.Definitions;
@@ -13,6 +11,7 @@ using Keen.VRage.Library.Localization;
 using Keen.VRage.Library.Mathematics;
 using Keen.VRage.Library.Utils;
 using Keen.VRage.Water;
+using GreensUtil;
 
 namespace ThrustProfiler.Game;
 
@@ -22,6 +21,10 @@ namespace ThrustProfiler.Game;
 ///
 /// Components are found with `is` over entity.Components (exact-type TryGet misses subclasses such
 /// as FunctionalBlockComponent : CubeBlockComponent).
+///
+/// The grid itself (its blocks, empty and total mass) comes from greensutil's Grid class (moved onto
+/// greensutil 2026-12-17, as in ThrustProfilerMP); this class adds only Thrust Profiler's own job:
+/// thrust per direction relative to a seat, and renaming thrusters.
 /// </summary>
 internal static class GridScan
 {
@@ -39,13 +42,6 @@ internal static class GridScan
             if (c is T t)
                 return t;
         return null;
-    }
-
-    /// <summary>Every block on a grid. The grid's block octree holds them; entries may be null.</summary>
-    private static Span<CubeBlockComponent?> Blocks(Entity grid)
-    {
-        var storage = Find<BlockOctreeComponent>(grid);
-        return storage == null ? Span<CubeBlockComponent?>.Empty : storage.GetAllCubeBlocks();
     }
 
     /// <summary>A block's name as the terminal shows it: its custom name if it has one
@@ -75,14 +71,18 @@ internal static class GridScan
 
     /// <summary>
     /// Reads one grid in three steps:
-    ///   1. one pass over all blocks: add up thrust per grid axis, find seats and cockpits,
-    ///      and add up cargo/crew mass;
+    ///   1. one pass over all blocks: add up thrust per grid axis, find seats and cockpits;
     ///   2. pick the reference seat and turn grid axes into seat-relative directions;
-    ///   3. empty mass = the grid's total mass minus cargo and crew.
+    ///   3. empty and total mass from greensutil's Grid (read again here so they are current);
+    ///      cargo and crew = total minus empty.
+    /// gridInfo is kept for the whole selection by GridPanel (making a Grid reads every block).
     /// </summary>
-    public static GridReading Read(Entity grid)
+    public static GridReading Read(Grid gridInfo)
     {
         var r = new GridReading();
+        // Blocks, empty and total mass, read now (greensutil's Grid).
+        gridInfo.Refresh();
+        var grid = gridInfo.Entity;
         // Air density and water submersion where the grid is: they set each thrust type's efficiency.
         float density = 0f, water = 0f;
         if (grid.Data.TryGet<AirData>(out var air)) density = air.Density;
@@ -90,21 +90,16 @@ internal static class GridScan
         // The game's thrust classes (ion, atmospheric, hydrogen...) with their efficiency curves.
         var classes = Singleton<DefinitionManager>.Instance.GetConfiguration<ThrustClassesConfiguration>();
 
-        // One pass over the blocks: thrust per GRID-space direction, seats, dynamic (cargo/crew) mass.
+        // One pass over the blocks: thrust per GRID-space direction and seats.
         // Indexed by the grid axis number masked to 0..7 (only 6 are used); 8 slots keep the mask safe.
         var ratedGrid = new float[8];
         var availGrid = new float[8];
         // piloted: any occupied seat. pilotedCockpit: an occupied cockpit (preferred).
         // firstCockpit: the fallback when nobody sits anywhere.
         CubeBlockComponent? piloted = null, pilotedCockpit = null, firstCockpit = null;
-        float dynamicKg = 0f;
-        foreach (var block in Blocks(grid))
+        foreach (var block in gridInfo.Blocks())
         {
-            if (block == null)
-                continue;
             var entity = block.Entity;
-            // Mass that comes and goes: inventory contents and seated characters.
-            dynamicKg += IDynamicMassProvider.CollectDynamicMassFor(entity);
 
             // What kind of block is it? Look at its components.
             ThrusterComponent? thruster = null;
@@ -161,12 +156,14 @@ internal static class GridScan
             r.AvailableN[i] += availGrid[g];
         }
 
-        // Step 3: ComputedMass is the same total the terminal's Mass shows (blocks + cargo + crew).
-        var mass = Find<GridMassComputerComponent>(grid);
-        if (mass != null && mass.ComputedMass > 0f)
+        // Step 3: empty mass = the sum of every block's own mass from its definition (no inventory, no
+        // crew). Total mass = the server's ComputedMass (what the terminal's Mass shows). Both come from
+        // greensutil's Grid. Cargo and crew = total minus empty (never below zero: rounding).
+        if (gridInfo.BlockCount > 0)
         {
-            r.CargoAndCrewKg = dynamicKg;
-            r.EmptyMassKg = Math.Max(0f, mass.ComputedMass - dynamicKg);
+            r.EmptyMassKg = gridInfo.EmptyMassKg;
+            if (gridInfo.TotalMassKg is float total)
+                r.CargoAndCrewKg = Math.Max(0f, total - gridInfo.EmptyMassKg);
         }
         return r;
     }
@@ -176,15 +173,15 @@ internal static class GridScan
     public static int RenameThrusters(Entity seatBlockEntity, out string seatName)
     {
         seatName = "";
-        // The seat block and the grid it's on.
+        // The seat block and the grid it's on (greensutil's Grid, from the seat block entity).
         var seat = Find<CubeBlockComponent>(seatBlockEntity);
-        var grid = seat?.Grid?.Entity;
+        var grid = Grid.FromEntity(seatBlockEntity, out _);
         if (seat == null || grid == null)
             return 0;
         seatName = NameOf(seat);
         var o = OrientationOf(seat);
         int renamed = 0;
-        foreach (var block in Blocks(grid))
+        foreach (var block in grid.Blocks())
         {
             // Only thrusters (they are functional blocks, which are the ones that have a name).
             if (block is not FunctionalBlockComponent fb || Find<ThrusterComponent>(block.Entity) == null)
